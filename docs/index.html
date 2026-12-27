@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cnvrted Memory Proof — Hybrid Search + MCP Memory</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem;line-height:1.5;color:#111}
+h1{font-size:1.6rem} .sub{color:#555} input,select,textarea,button{font:inherit;padding:.5rem;border:1px solid #bbb;border-radius:8px}
+button{background:#111;color:#fff;cursor:pointer} .row{display:flex;gap:.5rem;flex-wrap:wrap;margin:.8rem 0}
+#q{flex:1;min-width:220px} .card{border:1px solid #ddd;border-radius:12px;padding:.8rem 1rem;margin:.6rem 0}
+.meta{font-size:.82rem;color:#555} .tag{background:#eef;border-radius:999px;padding:.05rem .5rem;font-size:.78rem}
+.score{font-variant-numeric:tabular-nums} a{color:#0645ad}
+</style></head><body>
+<h1>🧠 Cnvrted Memory Proof</h1>
+<p class="sub">Hybrid keyword + vector search over linked memory, with workspace
+privacy, deletion and export — built for the Cnvrted founding-backend role.
+This page runs the same RRF fusion in your browser; the repo has the Python
+store, MCP server, Postgres/pgvector schema and benchmark.</p>
+<p><a href="https://github.com/minowau/cnvrted-memory-proof">github.com/minowau/cnvrted-memory-proof</a></p>
+
+<div class="row">
+  <input id="q" placeholder="Try: money back for double charge" value="money back for double charge">
+  <select id="mode"><option>hybrid</option><option>keyword</option><option>vector</option></select>
+  <select id="ws"><option value="demo">workspace: demo</option><option value="secret">workspace: secret</option></select>
+  <button id="go">Search</button>
+</div>
+<div class="row">
+  <input id="new" placeholder="Add a messy memory… e.g. Acme Corp called about export #privacy" style="flex:1;min-width:220px">
+  <button id="add">Add memory</button>
+  <button id="export">Export workspace JSON</button>
+</div>
+<div id="out"></div>
+
+<script>
+const SYN={refund:["payment","money","back","charge"],payment:["billing","charge","invoice"],
+login:["auth","sign","session","password"],slow:["latency","performance","timeout"],
+search:["find","query","retrieval"],memory:["recall","remember","context"],
+delete:["remove","purge","erase"],share:["sharing","invite","access"],
+privacy:["private","workspace","isolation"],database:["postgres","sql"],
+postgres:["database","sql"],bug:["error","failure","broken"],price:["pricing","cost","tier"]};
+let mems=[
+ {id:"m1",ws:"demo",body:"Customer asked for a refund after being charged twice for the Pro plan",tags:["billing"]},
+ {id:"m2",ws:"demo",body:"Login fails when the session token expires during sign in",tags:["auth"]},
+ {id:"m3",ws:"demo",body:"Search latency spiked; Postgres query scans the whole memories table",tags:["perf"]},
+ {id:"m4",ws:"demo",body:"Acme Corp wants workspace privacy, safe sharing and export before signing",tags:["privacy"]},
+ {id:"m5",ws:"demo",body:"Meeting notes: hybrid keyword and vector search, benchmarked, is the wedge",tags:["search"]},
+ {id:"m6",ws:"demo",body:"Deleting a memory must purge it from search, links and exports",tags:["privacy"]},
+ {id:"m7",ws:"secret",body:"Secret roadmap: launch pricing tiers in March, do not share",tags:["pricing"]},
+];
+const tok=s=>s.toLowerCase().match(/[a-z0-9][a-z0-9_-]*/g)?.filter(t=>t.length>1)||[];
+function embed(text){const v=new Array(256).fill(0);
+ for(const t of tok(text)){for(const [term,w] of [[t,1],...(SYN[t]||[]).map(s=>[s,.55])]){
+  let h=0;for(const c of term)h=(h*31+c.charCodeAt(0))>>>0;v[h%256]+=(h>>8)%2?w:-w;}}
+ const n=Math.hypot(...v)||1;return v.map(x=>x/n);}
+const cos=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
+function search(){
+ const q=document.getElementById('q').value,mode=document.getElementById('mode').value,
+       ws=document.getElementById('ws').value,rows=mems.filter(m=>m.ws===ws);
+ const qt=new Set(tok(q));
+ const kw=rows.map(m=>({m,s:tok(m.body+" "+m.tags.join(" ")).filter(t=>qt.has(t)).length}))
+              .filter(x=>x.s>0).sort((a,b)=>b.s-a.s);
+ const kwRank={};kw.forEach((x,i)=>kwRank[x.m.id]=i+1);
+ const qv=embed(q),vec=rows.map(m=>({m,s:cos(qv,embed(m.body))})).sort((a,b)=>b.s-a.s);
+ const vecRank={},vecScore={};vec.forEach((x,i)=>{vecRank[x.m.id]=i+1;vecScore[x.m.id]=x.s;});
+ const rrf=m=>(kwRank[m.id]?1/(60+kwRank[m.id]):0)+1/(60+vecRank[m.id]);
+ let order=mode==="keyword"?kw.map(x=>x.m):mode==="vector"?vec.map(x=>x.m)
+           :[...rows].sort((a,b)=>rrf(b)-rrf(a));
+ document.getElementById('out').innerHTML=order.slice(0,5).map(m=>
+  `<div class="card"><div>${m.body}</div>
+   <div class="meta score">score ${rrf(m).toFixed(5)} · keyword rank ${kwRank[m.id]??"—"}
+   · vector rank ${vecRank[m.id]} (${vecScore[m.id].toFixed(3)})
+   ${m.tags.map(t=>`<span class="tag">#${t}</span>`).join(" ")}
+   <button onclick="del('${m.id}')">delete</button></div></div>`).join("")
+  ||"<p>No results in this workspace.</p>";
+}
+function del(id){mems=mems.filter(m=>m.id!==id);search();}
+document.getElementById('go').onclick=search;
+document.getElementById('mode').onchange=search;
+document.getElementById('ws').onchange=search;
+document.getElementById('add').onclick=()=>{
+ const v=document.getElementById('new').value.trim();if(!v)return;
+ mems.push({id:"m"+Date.now(),ws:document.getElementById('ws').value,body:v,
+   tags:[...v.matchAll(/#(\w+)/g)].map(x=>x[1])});
+ document.getElementById('new').value="";search();};
+document.getElementById('export').onclick=()=>{
+ const ws=document.getElementById('ws').value;
+ const blob=new Blob([JSON.stringify({workspace:ws,memories:mems.filter(m=>m.ws===ws)},null,2)],
+   {type:"application/json"});
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+ a.download=ws+"-export.json";a.click();};
+search();
+</script></body></html>
