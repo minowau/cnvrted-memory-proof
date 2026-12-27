@@ -13,6 +13,14 @@ What this proves, mapped to the Cnvrted founding-backend post:
      extractor plugs in.)
   3. Workspace privacy, safe sharing (hashed, expiring, revocable
      tokens), deletion (soft + purge) and export.
+  4. NOVEL LAYER — belief revision: memory that knows when it is
+     stale or contradicts itself. Facts are extracted on ingest;
+     when a newer memory states a different value for the same
+     entity+attribute, the older memory is superseded (kept for
+     provenance, hidden from search), a contradiction is recorded,
+     and `beliefs()` / `explain()` answer "what do we currently
+     believe, and why?" Most memory products only accumulate;
+     this one revises.
 """
 from __future__ import annotations
 
@@ -104,6 +112,44 @@ def extract_entities(text: str) -> list[str]:
     return out[:12]
 
 
+MONTHS = "january february march april may june july august september october november december".split()
+# attribute keyword -> canonical attribute; value = month / number / status nearby
+ATTRIBUTES = {
+    "launch": "launch", "release": "launch", "ship": "launch", "rollout": "launch",
+    "deadline": "deadline", "due": "deadline",
+    "price": "price", "pricing": "price", "cost": "price",
+    "team": "team_size", "members": "team_size", "seats": "seats",
+    "owner": "owner", "status": "status",
+}
+STATUS_WORDS = ["blocked", "done", "shipped", "cancelled", "paused", "active", "delayed"]
+
+
+def extract_facts(body: str, entities: list[str]) -> list[dict]:
+    """Extract (entity, attribute, value) facts. Deterministic stand-in
+    for an LLM extractor; same interface, testable offline."""
+    low = body.lower()
+    if not entities:
+        return []  # no named entity -> no belief to revise (avoids false conflicts)
+    entity = entities[0]
+    facts, seen = [], set()
+    for kw, attr in ATTRIBUTES.items():
+        if not re.search(rf"\b{kw}\b", low):
+            continue
+        value = None
+        if attr in ("launch", "deadline"):
+            m = next((mo for mo in MONTHS if re.search(rf"\b{mo}\b", low)), None)
+            value = m
+        if value is None and attr == "status":
+            value = next((w for w in STATUS_WORDS if re.search(rf"\b{w}\b", low)), None)
+        if value is None:
+            m = re.search(r"\$\s?(\d[\d,]*)", body) or re.search(r"\b(\d[\d,]*)\b", body)
+            value = m.group(1).replace(",", "") if m else None
+        if value and (entity.lower(), attr) not in seen:
+            seen.add((entity.lower(), attr))
+            facts.append({"entity": entity, "attribute": attr, "value": str(value)})
+    return facts
+
+
 @dataclass
 class Memory:
     id: str
@@ -135,8 +181,19 @@ class MemoryStore:
             CREATE TABLE IF NOT EXISTS shares(
               token_hash TEXT PRIMARY KEY, workspace TEXT, memory_id TEXT,
               expires_at REAL, revoked INTEGER DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS facts(
+              memory_id TEXT, workspace TEXT, entity TEXT,
+              attribute TEXT, value TEXT);
+            CREATE TABLE IF NOT EXISTS contradictions(
+              id TEXT PRIMARY KEY, workspace TEXT, entity TEXT, attribute TEXT,
+              old_memory TEXT, new_memory TEXT, old_value TEXT,
+              new_value TEXT, detected_at REAL);
             """
         )
+        cols = [r[1] for r in self.db.execute("PRAGMA table_info(memories)")]
+        if "superseded_by" not in cols:
+            self.db.execute("ALTER TABLE memories ADD COLUMN superseded_by TEXT")
+        self.db.commit()
 
     # ---- ingestion: messy -> clean, linked memory -------------------
     def add(self, workspace: str, raw: str, title: str = "", source: str = "manual") -> dict:
@@ -155,7 +212,8 @@ class MemoryStore:
         title = title or (body[:64] + ("…" if len(body) > 64 else ""))
         mid = uuid.uuid4().hex[:12]
         self.db.execute(
-            "INSERT INTO memories VALUES (?,?,?,?,?,?,?,?,?,?,NULL)",
+            "INSERT INTO memories(id,workspace,title,body,tags,entities,source,"
+            "content_hash,embedding,created_at,deleted_at) VALUES (?,?,?,?,?,?,?,?,?,?,NULL)",
             (mid, workspace, title, body, json.dumps(tags), json.dumps(entities),
              source, content_hash, json.dumps(embed(title + " " + body)), time.time()),
         )
@@ -173,19 +231,46 @@ class MemoryStore:
                 self.db.execute("INSERT OR IGNORE INTO links VALUES (?,?,?)",
                                 (mid, other["id"], "shares:" + sorted(shared)[0]))
                 linked.append(other["id"])
+        # ---- belief revision: extract facts, detect contradictions --
+        facts = extract_facts(body, entities)
+        conflicts = []
+        for f in facts:
+            self.db.execute("INSERT INTO facts VALUES (?,?,?,?,?)",
+                            (mid, workspace, f["entity"], f["attribute"], f["value"]))
+            for old in self.db.execute(
+                "SELECT f.memory_id, f.value FROM facts f JOIN memories m ON m.id=f.memory_id "
+                "WHERE f.workspace=? AND lower(f.entity)=lower(?) AND f.attribute=? "
+                "AND f.memory_id!=? AND m.deleted_at IS NULL "
+                "AND (m.superseded_by IS NULL OR m.superseded_by=?)",
+                (workspace, f["entity"], f["attribute"], mid, mid)):
+                if old["value"] != f["value"]:
+                    self.db.execute(
+                        "UPDATE memories SET superseded_by=? WHERE id=?", (mid, old["memory_id"]))
+                    self.db.execute("INSERT OR IGNORE INTO links VALUES (?,?,?)",
+                                    (mid, old["memory_id"], f"supersedes:{f['attribute']}"))
+                    cid = uuid.uuid4().hex[:12]
+                    self.db.execute(
+                        "INSERT INTO contradictions VALUES (?,?,?,?,?,?,?,?,?)",
+                        (cid, workspace, f["entity"], f["attribute"], old["memory_id"],
+                         mid, old["value"], f["value"], time.time()))
+                    conflicts.append({"entity": f["entity"], "attribute": f["attribute"],
+                                      "old_value": old["value"], "new_value": f["value"],
+                                      "superseded_memory": old["memory_id"]})
         self.db.commit()
         return {"id": mid, "title": title, "tags": tags, "entities": entities,
-                "linked_to": linked, "deduplicated": False}
+                "linked_to": linked, "deduplicated": False,
+                "facts": facts, "contradictions": conflicts}
 
     # ---- hybrid search ----------------------------------------------
-    def _rows(self, workspace: str):
-        return self.db.execute(
-            "SELECT * FROM memories WHERE workspace=? AND deleted_at IS NULL",
-            (workspace,),
-        ).fetchall()
+    def _rows(self, workspace: str, include_superseded: bool = False):
+        q = "SELECT * FROM memories WHERE workspace=? AND deleted_at IS NULL"
+        if not include_superseded:
+            q += " AND superseded_by IS NULL"
+        return self.db.execute(q, (workspace,)).fetchall()
 
-    def search(self, workspace: str, query: str, k: int = 5, mode: str = "hybrid") -> list[dict]:
-        rows = {r["id"]: r for r in self._rows(workspace)}
+    def search(self, workspace: str, query: str, k: int = 5, mode: str = "hybrid",
+               include_superseded: bool = False) -> list[dict]:
+        rows = {r["id"]: r for r in self._rows(workspace, include_superseded)}
         if not rows or not query.strip():
             return []
         # keyword ranking (FTS5 BM25)
@@ -228,6 +313,8 @@ class MemoryStore:
                 "id": mid, "title": r["title"], "body": r["body"],
                 "tags": json.loads(r["tags"]), "entities": json.loads(r["entities"]),
                 "score": round(rrf(mid), 5),
+                "superseded": r["superseded_by"] is not None,
+                "confidence": round(math.exp(-max(0.0, time.time() - r["created_at"]) / (180 * 86400)), 3),
                 "keyword_rank": kw_rank.get(mid),
                 "vector_rank": vec_rank[mid],
                 "vector_score": round(vec_scores[mid], 4),
@@ -293,9 +380,58 @@ class MemoryStore:
         return {"workspace": workspace, "exported_at": time.time(),
                 "memories": mems, "links": links}
 
+    # ---- belief revision: what do we believe, and why? -------------
+    def beliefs(self, workspace: str) -> list[dict]:
+        """Current (non-superseded) facts, newest first."""
+        return [dict(r) for r in self.db.execute(
+            "SELECT f.entity, f.attribute, f.value, f.memory_id, m.title, m.created_at "
+            "FROM facts f JOIN memories m ON m.id=f.memory_id "
+            "WHERE f.workspace=? AND m.deleted_at IS NULL AND m.superseded_by IS NULL "
+            "ORDER BY m.created_at DESC", (workspace,))]
+
+    def contradictions(self, workspace: str) -> list[dict]:
+        return [dict(r) for r in self.db.execute(
+            "SELECT * FROM contradictions WHERE workspace=? ORDER BY detected_at DESC",
+            (workspace,))]
+
+    def explain(self, workspace: str, memory_id: str) -> dict:
+        """Provenance chain: what this memory superseded / was superseded by."""
+        m = self.db.execute(
+            "SELECT id,title,body,created_at,superseded_by FROM memories "
+            "WHERE id=? AND workspace=?", (memory_id, workspace)).fetchone()
+        if not m:
+            raise KeyError("memory not found in workspace")
+        chain, cur, seen = [], m, set()
+        while cur and cur["id"] not in seen:
+            seen.add(cur["id"])
+            chain.append({"id": cur["id"], "title": cur["title"],
+                          "created_at": cur["created_at"],
+                          "superseded_by": cur["superseded_by"]})
+            cur = self.db.execute(
+                "SELECT id,title,body,created_at,superseded_by FROM memories WHERE id=?",
+                (cur["superseded_by"],)).fetchone() if cur["superseded_by"] else None
+        return {"memory": dict(m), "chain": chain,
+                "facts": [dict(r) for r in self.db.execute(
+                    "SELECT entity,attribute,value FROM facts WHERE memory_id=?", (memory_id,))],
+                "contradictions": [dict(r) for r in self.db.execute(
+                    "SELECT * FROM contradictions WHERE old_memory=? OR new_memory=?",
+                    (memory_id, memory_id))]}
+
+    def stale(self, workspace: str, max_age_days: float = 90) -> list[dict]:
+        """Active memories with volatile facts older than the threshold."""
+        cutoff = time.time() - max_age_days * 86400
+        return [dict(r) for r in self.db.execute(
+            "SELECT DISTINCT m.id, m.title, m.created_at FROM memories m "
+            "JOIN facts f ON f.memory_id=m.id WHERE m.workspace=? "
+            "AND m.deleted_at IS NULL AND m.superseded_by IS NULL AND m.created_at<?",
+            (workspace, cutoff))]
+
     def stats(self, workspace: str) -> dict:
         rows = self._rows(workspace)
         return {"workspace": workspace, "memories": len(rows),
+                "contradictions": self.db.execute(
+                    "SELECT COUNT(*) c FROM contradictions WHERE workspace=?", (workspace,)
+                ).fetchone()["c"],
                 "links": self.db.execute(
                     "SELECT COUNT(*) c FROM links WHERE a IN "
                     "(SELECT id FROM memories WHERE workspace=?)", (workspace,)

@@ -1,7 +1,8 @@
 """MCP server (stdio, JSON-RPC 2.0) exposing memory tools to AI assistants.
 
 Tools: memory_add, memory_search, memory_delete, memory_export,
-       memory_share, workspace_stats
+       memory_share, workspace_stats, memory_beliefs,
+       memory_contradictions, memory_explain
 Run:  python3 mcp_server.py [db_path]
 """
 import json
@@ -30,6 +31,15 @@ TOOLS = [
      "inputSchema": {"type": "object", "required": ["workspace", "memory_id"],
                      "properties": {"workspace": {"type": "string"}, "memory_id": {"type": "string"},
                                     "ttl_seconds": {"type": "integer"}}}},
+    {"name": "memory_beliefs", "description": "Current beliefs (non-superseded facts) in a workspace.",
+     "inputSchema": {"type": "object", "required": ["workspace"],
+                     "properties": {"workspace": {"type": "string"}}}},
+    {"name": "memory_contradictions", "description": "Contradictions detected and resolved by supersession.",
+     "inputSchema": {"type": "object", "required": ["workspace"],
+                     "properties": {"workspace": {"type": "string"}}}},
+    {"name": "memory_explain", "description": "Provenance chain for a memory: facts, supersession, contradictions.",
+     "inputSchema": {"type": "object", "required": ["workspace", "memory_id"],
+                     "properties": {"workspace": {"type": "string"}, "memory_id": {"type": "string"}}}},
     {"name": "workspace_stats", "description": "Count memories and links in a workspace.",
      "inputSchema": {"type": "object", "required": ["workspace"],
                      "properties": {"workspace": {"type": "string"}}}},
@@ -47,6 +57,12 @@ def call(store: MemoryStore, name: str, args: dict):
         return store.export(args["workspace"])
     if name == "memory_share":
         return {"token": store.share(args["workspace"], args["memory_id"], args.get("ttl_seconds", 3600))}
+    if name == "memory_beliefs":
+        return store.beliefs(args["workspace"])
+    if name == "memory_contradictions":
+        return store.contradictions(args["workspace"])
+    if name == "memory_explain":
+        return store.explain(args["workspace"], args["memory_id"])
     if name == "workspace_stats":
         return store.stats(args["workspace"])
     raise ValueError(f"unknown tool {name}")

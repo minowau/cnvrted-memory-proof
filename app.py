@@ -1,5 +1,6 @@
 """HTTP API + demo server (stdlib only). Run: python3 app.py [port]
 Endpoints: POST /api/add /api/search /api/delete /api/export /api/share
+           POST /api/beliefs /api/contradictions /api/explain
            GET  /  (demo page from docs/index.html)
 """
 import json
@@ -51,6 +52,12 @@ class Handler(BaseHTTPRequestHandler):
                 out = {"deleted": STORE.delete(ws, args["memory_id"], args.get("purge", False))}
             elif self.path == "/api/export":
                 out = STORE.export(ws)
+            elif self.path == "/api/beliefs":
+                out = STORE.beliefs(ws)
+            elif self.path == "/api/contradictions":
+                out = STORE.contradictions(ws)
+            elif self.path == "/api/explain":
+                out = STORE.explain(ws, args["memory_id"])
             elif self.path == "/api/share":
                 out = {"token": STORE.share(ws, args["memory_id"], args.get("ttl_seconds", 3600))}
             else:

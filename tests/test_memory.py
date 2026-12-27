@@ -73,5 +73,37 @@ class TestMemory(unittest.TestCase):
         self.assertEqual(len(out), 1)
 
 
+    def test_belief_revision_supersedes_contradiction(self):
+        s = MemoryStore()
+        old = s.add("w", "Acme Corp launch is in March, price is $49")
+        new = s.add("w", "Acme Corp launch moved to April, price is $59")
+        self.assertEqual(len(new["contradictions"]), 2)
+        beliefs = {(b["attribute"], b["value"]) for b in s.beliefs("w")}
+        self.assertEqual(beliefs, {("launch", "april"), ("price", "59")})
+        hits = s.search("w", "Acme Corp launch price")
+        self.assertTrue(all(h["id"] != old["id"] for h in hits))
+        self.assertEqual(len(s.search("w", "Acme Corp launch", include_superseded=True)), 2)
+        chain = s.explain("w", old["id"])["chain"]
+        self.assertEqual(chain[-1]["id"], new["id"])
+
+    def test_no_false_contradiction_same_value_or_other_workspace(self):
+        s = MemoryStore()
+        s.add("w", "Acme Corp launch is in March")
+        r = s.add("w", "Acme Corp launch confirmed for March")
+        self.assertEqual(r["contradictions"], [])
+        r2 = s.add("other", "Acme Corp launch is in June")
+        self.assertEqual(r2["contradictions"], [])
+        self.assertEqual(len(s.beliefs("w")), 2)
+
+    def test_mcp_belief_tools(self):
+        store = MemoryStore()
+        store.add("w", "Acme Corp price is $49")
+        store.add("w", "Acme Corp price is $59")
+        resp = mcp_server.handle(store, {"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+            "params": {"name": "memory_contradictions", "arguments": {"workspace": "w"}}})
+        out = json.loads(resp["result"]["content"][0]["text"])
+        self.assertEqual(out[0]["old_value"], "49")
+
+
 if __name__ == "__main__":
     unittest.main()
