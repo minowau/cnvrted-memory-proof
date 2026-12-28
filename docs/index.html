@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Hybrid search, MCP memory tools, workspace privacy — plus belief revision: memory that knows when it contradicts itself. Built for Cnvrted's founding backend role.">
-<title>Cnvrted Memory Proof — Hybrid Search, MCP Memory, Belief Revision</title>
+<meta name="description" content="Hybrid search, MCP memory tools, workspace privacy, plus belief revision: memory that knows when it contradicts itself.">
+<title>Memory Proof: Hybrid Search, MCP Memory, Belief Revision</title>
 <style>
 :root{--ink:#1d1d1f;--mut:#6e6e73;--line:#d2d2d7;--bg:#fbfbfd;--card:#f5f5f7;--blue:#0066cc;--btn:#0071e3;--ok:#248a3d;--warn:#b25000;--bad:#d70015}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
@@ -16,7 +16,6 @@ header{position:sticky;top:0;background:rgba(251,251,253,.8);backdrop-filter:sat
 .nav nav a{color:var(--ink);opacity:.85;transition:opacity .2s}.nav nav a:hover{opacity:1;text-decoration:none}
 .wrap{max-width:1024px;margin:auto;padding:0 1.4rem}
 .hero{padding:7rem 0 4.5rem;text-align:center}
-.eyebrow{font-size:1.05rem;font-weight:600;color:#b64400;letter-spacing:.01em}
 h1{font-size:clamp(2.6rem,6.5vw,4.6rem);line-height:1.05;letter-spacing:-.022em;font-weight:700;margin:1rem 0 1.1rem}
 h1 .grad{color:var(--ink)}
 .lede{color:var(--mut);font-size:clamp(1.15rem,2.4vw,1.5rem);line-height:1.35;letter-spacing:-.01em;max-width:760px;margin:auto}
@@ -68,18 +67,17 @@ footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:var(--mut);fon
 h3{letter-spacing:-.015em}
 @media(max-width:640px){.nav nav{display:none}.hero{padding:4rem 0 3rem}.panel{padding:1.3rem}section{padding:3rem 0}}
 </style></head><body>
-<header><div class="nav"><div class="logo">Cnvrted<span>·</span>Memory Proof</div>
+<header><div class="nav"><div class="logo">Memory Proof</div>
 <nav><a href="#demo">Live demo</a><a href="#beliefs">Belief revision</a><a href="#benchmark">Benchmark</a><a href="#architecture">Architecture</a>
 <a href="https://github.com/minowau/cnvrted-memory-proof">GitHub</a></nav></div></header>
 
 <div class="wrap">
 <div class="hero">
-<span class="eyebrow">Founding backend proof · Bangalore</span>
-<h1>Memory that searches well —<br>and <span class="grad">knows when it's wrong.</span></h1>
-<p class="lede">Hybrid keyword + vector search, MCP memory tools, and workspace privacy,
-built for Cnvrted's founding-backend post. On top: a novel belief-revision layer —
-when a new memory contradicts an old one, the system supersedes it, records the
-contradiction, and can explain what it currently believes and why.</p>
+<h1>Memory that searches well.<br>And <span class="grad">knows when it's wrong.</span></h1>
+<p class="lede">Hybrid keyword + vector search, MCP memory tools, and workspace privacy.
+On top sits a novel belief-revision layer. When a new memory contradicts an old one,
+the system supersedes it, records the contradiction, and can explain what it
+currently believes and why.</p>
 <div class="cta"><a class="btn primary" href="#beliefs">See belief revision</a>
 <a class="btn" href="https://github.com/minowau/cnvrted-memory-proof">View the code</a></div>
 <div class="stats">
@@ -90,7 +88,7 @@ contradiction, and can explain what it currently believes and why.</p>
 <div class="stat"><b>0</b><span>dependencies</span></div>
 </div></div>
 
-<section id="demo"><h2>Live demo — hybrid search</h2>
+<section id="demo"><h2>Live demo: hybrid search</h2>
 <p class="sub">The same score fusion as the Python store, running in your browser.
 Switch modes and workspaces; superseded memories are hidden unless you ask for them.</p>
 <div class="panel">
@@ -106,11 +104,11 @@ Switch modes and workspaces; superseded memories are hidden unless you ask for t
 <div id="out" aria-live="polite"></div>
 </div></section>
 
-<section id="beliefs"><h2>Novel layer — belief revision</h2>
+<section id="beliefs"><h2>Novel layer: belief revision</h2>
 <p class="sub">Most memory products only accumulate: ask twice, get two conflicting answers.
 Here, facts are extracted on ingest. When a newer memory states a different value for the
-same entity and attribute, the older memory is <strong>superseded</strong> — kept for provenance,
-hidden from search — and the contradiction is recorded. Try it:</p>
+same entity and attribute, the older memory is <strong>superseded</strong>. It is kept for
+provenance, hidden from search, and the contradiction is recorded. Try it:</p>
 <div class="panel">
 <div class="row">
 <button class="btn primary" id="conflict">Add update: “Acme Corp launch moved to April, price is $59”</button>
@@ -120,20 +118,20 @@ hidden from search — and the contradiction is recorded. Try it:</p>
 <h3>Provenance timeline</h3><div class="timeline" id="timeline"></div>
 </div></section>
 
-<section><h2>Built for the post, point by point</h2>
-<p class="sub">Every line of the Cnvrted founding-backend post, mapped to working code.</p>
+<section><h2>What it does, point by point</h2>
+<p class="sub">Each capability below maps to working code in the repo.</p>
 <div class="grid">
 <div class="feat"><div class="num">01</div><h3>Hybrid search, benchmarked</h3><p>FTS5 BM25 keyword ranking fused with vector cosine, per-result score explanation, and a labelled benchmark harness. <code>schema.sql</code> is the same design on Postgres + pgvector + tsvector.</p></div>
 <div class="feat"><div class="num">02</div><h3>Messy data → clean, linked memory</h3><p>Ingestion cleans, redacts emails, extracts entities and tags, deduplicates by content hash, and auto-links memories sharing an entity. A deterministic extractor here; an LLM extractor plugs into the same interface.</p></div>
-<div class="feat"><div class="num">03</div><h3>MCP server for AI assistants</h3><p>Stdio JSON-RPC MCP server with nine tools: add, search, delete, export, share, stats — plus <code>memory_beliefs</code>, <code>memory_contradictions</code> and <code>memory_explain</code>.</p></div>
+<div class="feat"><div class="num">03</div><h3>MCP server for AI assistants</h3><p>Stdio JSON-RPC MCP server with nine tools: add, search, delete, export, share, stats, plus <code>memory_beliefs</code>, <code>memory_contradictions</code> and <code>memory_explain</code>.</p></div>
 <div class="feat"><div class="num">04</div><h3>Privacy, sharing, deletion, export</h3><p>Every query is workspace-scoped. Share tokens are hashed, expiring and revocable. Soft delete plus hard purge. Full JSON export, embeddings excluded.</p></div>
-<div class="feat"><div class="num">05</div><h3>Belief revision <span class="badge new">novel</span></h3><p>Contradiction detection, supersession chains, freshness confidence, stale-memory radar, and provenance explanations — memory that revises instead of piling up.</p></div>
+<div class="feat"><div class="num">05</div><h3>Belief revision <span class="badge new">novel</span></h3><p>Contradiction detection, supersession chains, freshness confidence, stale-memory radar, and provenance explanations. Memory that revises instead of piling up.</p></div>
 <div class="feat"><div class="num">06</div><h3>Tested with numbers</h3><p>11 tests: paraphrase retrieval, workspace isolation, dedupe, redaction, sharing, deletion, belief revision, false-conflict guards, and MCP end to end.</p></div>
 </div></section>
 
 <section id="benchmark"><h2>Benchmark</h2>
 <p class="sub">70 memories, 10 paraphrased queries with gold topics, measured locally.
-Synthetic and labelled — not production numbers.</p>
+Synthetic and labelled. These are not production numbers.</p>
 <div class="panel"><table>
 <tr><th>Mode</th><th>Recall@5</th><th>p50 latency</th><th>Notes</th></tr>
 <tr><td>Keyword only</td><td>0.60</td><td>~7.6ms</td><td>Exact terms only; misses paraphrases</td></tr>
@@ -153,11 +151,11 @@ Synthetic and labelled — not production numbers.</p>
                                   ├─▶ REST API
                                   └─▶ beliefs / contradictions / explain</pre>
 <p class="small">Honest limits: local embeddings are deterministic hashing vectors with synonym
-expansion, not a model; fact/entity extraction is deterministic, not an LLM call — same
-interfaces, cheaper to test, weaker recall. Single-node SQLite locally.</p>
+expansion, not a model. Fact and entity extraction is deterministic, not an LLM call.
+Same interfaces, cheaper to test, weaker recall. Single-node SQLite locally.</p>
 </section>
 
-<footer>Built by Jaswant Prabhas Jupalli, IIIT Bangalore ·
+<footer>Built by Jaswant Prabhas Jupalli ·
 <a href="https://github.com/minowau/cnvrted-memory-proof">github.com/minowau/cnvrted-memory-proof</a></footer>
 </div>
 
@@ -215,7 +213,7 @@ function search(){
  document.getElementById('out').innerHTML=order.slice(0,5).map(m=>
   `<div class="card${m.supersededBy?" superseded":""}"><div>${esc(m.body)}
    ${m.supersededBy?'<span class="badge old">superseded</span>':''}</div>
-   <div class="meta">score ${rrf(m).toFixed(5)} · keyword rank ${kwRank[m.id]??"—"}
+   <div class="meta">score ${rrf(m).toFixed(5)} · keyword rank ${kwRank[m.id]??"none"}
    · vector rank ${vecRank[m.id]} (${vecScore[m.id].toFixed(3)})
    ${m.tags.map(t=>`<span class="tag">#${esc(t)}</span>`).join(" ")}
    <button class="btn" style="padding:.15rem .6rem" onclick="del('${m.id}')">delete</button></div><div class="bar"><i style="width:${Math.min(100,rrf(m)*1600)}%"></i></div></div>`).join("")
@@ -229,7 +227,7 @@ function renderBeliefs(){
  document.getElementById('radar').innerHTML=contradictions.length?
   contradictions.map(c=>`<div class="card"><span class="badge new">contradiction resolved</span>
    ${esc(c.entity)} · ${esc(c.attribute)}: <s>${esc(c.oldValue)}</s> → <strong>${esc(c.newValue)}</strong>
-   <div class="meta">Older memory superseded — kept for provenance, hidden from search.</div></div>`).join("")
+   <div class="meta">Older memory superseded. Kept for provenance, hidden from search.</div></div>`).join("")
   :'<p class="small">No contradictions yet. Add the update above and watch the March / $49 memory get superseded.</p>';
  document.getElementById('timeline').innerHTML=mems.filter(m=>m.ws==="demo"&&m.facts.length).map(m=>
   `<div class="card${m.supersededBy?" superseded":""}"><div>${esc(m.body)}
